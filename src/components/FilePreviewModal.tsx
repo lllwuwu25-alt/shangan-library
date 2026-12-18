@@ -1,6 +1,9 @@
-import { Download, FileText, Library, Maximize2, Minimize2 } from 'lucide-react'
-import { lazy, Suspense, useEffect, useMemo, useState } from 'react'
+import { BookOpen, Download, FileText, Library, Maximize2, Minimize2, PanelsTopLeft } from 'lucide-react'
+import { lazy, Suspense, useEffect, useMemo, useState, type ReactNode } from 'react'
 import { Capacitor } from '@capacitor/core'
+import { useReading } from '../features/reading/useReading'
+import { FileTasks } from '../features/workspace/FileTasks'
+import { useStudyStore } from '../store/useStudyStore'
 import { useCompactLayout } from '../lib/useMobileViewport'
 import { isDesktopRuntime, revealAttachmentInFolder } from '../lib/desktopFiles'
 import { attachmentToArrayBufferSafe, attachmentToObjectUrlSafe, downloadAttachmentFile, formatFileSize, isDocxFile, isExcelFile, isImageFile, isLegacyWordFile, isPdfFile } from '../lib/files'
@@ -15,8 +18,19 @@ type SheetPreview = {
 type PreviewMode = 'fit' | 'actual'
 const PdfPreview = lazy(() => import('./PdfPreview'))
 
-export function FilePreviewModal({ file, onClose }: { file: FileAttachment; onClose: () => void }) {
+type PreviewProps = { file: FileAttachment; onClose: () => void; initialPage?: number }
+
+export function FilePreviewModal(props: PreviewProps) {
+  return <FilePreview key={`${props.file.id}:${props.initialPage ?? ''}`} {...props} />
+}
+
+function FilePreview({ file, onClose, initialPage }: PreviewProps) {
   const compact = useCompactLayout()
+  const [currentPage, setCurrentPage] = useState(() => isPdfFile(file) ? initialPage ?? useStudyStore.getState().reading?.[file.id]?.page ?? 1 : undefined)
+  const [viewer, setViewer] = useState<'start' | 'native' | 'reader'>('start')
+  const canUseNative = isPdfFile(file) && !compact && Capacitor.getPlatform() !== 'android'
+  const native = canUseNative && viewer === 'native'
+  const viewerLabel = native ? '返回阅读器' : '系统 PDF 预览'
   const [docxHtml, setDocxHtml] = useState('')
   const [docxError, setDocxError] = useState('')
   const [sheets, setSheets] = useState<SheetPreview[]>([])
@@ -138,17 +152,19 @@ export function FilePreviewModal({ file, onClose }: { file: FileAttachment; onCl
     }
 
     if (isPdfFile(file)) {
-      if (compact || Capacitor.getPlatform() === 'android') return <Suspense fallback={<LoadingPreview text="正在加载 PDF 阅读器..." />}><PdfPreview url={objectUrl} /></Suspense>
-      return <iframe src={objectUrl} title={file.name} className="block h-full min-h-[70dvh] w-full border-0 bg-white" />
+      if (native) return <iframe src={`${objectUrl}#page=${currentPage}`} title={file.name} className="block h-full min-h-[70dvh] w-full border-0 bg-white" />
+      return <Suspense fallback={<LoadingPreview text="正在加载 PDF 阅读器..." />}>
+        <PdfPreview key={objectUrl} url={objectUrl} fileId={file.id} initialPage={viewer === 'start' ? initialPage : undefined} page={currentPage ?? 1} onPageChange={setCurrentPage} />
+      </Suspense>
     }
 
     if (isDocxFile(file)) {
       if (docxError) return <UnsupportedPreview file={file} message={docxError} />
       if (!docxHtml) return <LoadingPreview text="正在解析 Word 文档..." />
       return (
-        <div className="min-h-full p-4 sm:p-6">
+        <ReadingDocument fileId={file.id}>
           <article className="preview-docx mx-auto min-h-full w-full max-w-5xl rounded-lg bg-white p-3 text-slate-900 shadow-sm ring-1 ring-slate-200 sm:p-8" dangerouslySetInnerHTML={{ __html: docxHtml }} />
-        </div>
+        </ReadingDocument>
       )
     }
 
@@ -158,8 +174,8 @@ export function FilePreviewModal({ file, onClose }: { file: FileAttachment; onCl
       return <ExcelPreview sheets={sheets} activeSheet={activeSheet} onSelectSheet={setActiveSheet} />
     }
 
-    if (file.type.startsWith('text/')) {
-      return <iframe src={objectUrl} title={file.name} className="block h-full min-h-[70dvh] w-full border-0 bg-white" />
+    if (file.type.startsWith('text/') || /\.(txt|md)$/i.test(file.name)) {
+      return <TextPreview key={objectUrl} url={objectUrl} file={file} />
     }
 
     if (file.type.startsWith('video/')) {
@@ -187,6 +203,13 @@ export function FilePreviewModal({ file, onClose }: { file: FileAttachment; onCl
 
   return (
     <Modal fullScreen title={file.name} caption={formatFileSize(file.size)} onClose={onClose} actions={<>
+            <FileTasks fileId={file.id} page={native ? undefined : currentPage} onOpenTask={onClose} />
+            {canUseNative && (
+              <button type="button" aria-label={viewerLabel} title={viewerLabel} onClick={() => setViewer(native ? 'reader' : 'native')}
+                className="flex size-11 items-center justify-center rounded-lg text-slate-700 hover:bg-slate-100">
+                {native ? <BookOpen size={18} /> : <PanelsTopLeft size={18} />}
+              </button>
+            )}
             {isImageFile(file) && (
               <button
                 type="button"
@@ -214,6 +237,30 @@ export function FilePreviewModal({ file, onClose }: { file: FileAttachment; onCl
             </button>
     </>}>{body}</Modal>
   )
+}
+
+function ReadingDocument({ fileId, children }: { fileId: string; children: ReactNode }) {
+  const { contentRef, saveError } = useReading(fileId)
+  return <div ref={contentRef} className="min-h-full p-4 [overflow-anchor:none] sm:p-6">
+    {saveError && <p role="alert" className="sticky top-0 bg-white p-2 text-sm text-red-600">阅读进度未保存，请检查存储空间。</p>}
+    {children}
+  </div>
+}
+
+function TextPreview({ url, file }: { url: string; file: FileAttachment }) {
+  const [text, setText] = useState<string>()
+  const [failed, setFailed] = useState(false)
+  useEffect(() => {
+    const controller = new AbortController()
+    fetch(url, { signal: controller.signal }).then(response => response.text()).then(setText)
+      .catch(() => { if (!controller.signal.aborted) setFailed(true) })
+    return () => controller.abort()
+  }, [url])
+  if (failed) return <UnsupportedPreview file={file} message="文本读取失败，请下载后查看。" />
+  if (text === undefined) return <LoadingPreview text="正在读取文本..." />
+  return <ReadingDocument fileId={file.id}>
+    <pre className="mx-auto max-w-5xl rounded-lg bg-white p-4 font-sans leading-7 whitespace-pre-wrap text-slate-900 shadow-sm [overflow-wrap:anywhere] sm:p-8">{text}</pre>
+  </ReadingDocument>
 }
 
 function ExcelPreview({ sheets, activeSheet, onSelectSheet }: { sheets: SheetPreview[]; activeSheet: string; onSelectSheet: (sheet: string) => void }) {

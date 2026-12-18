@@ -9,7 +9,8 @@ import {
   Settings,
   Trash2,
 } from 'lucide-react'
-import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { useCallback, useEffect, useImperativeHandle, useMemo, useRef, useState, type Ref } from 'react'
+import { openTask } from '../features/workspace/events'
 import { FocusCompletion } from '../components/FocusCompletion'
 import { useCompactLayout } from '../lib/useMobileViewport'
 import { PageHeader } from '../components/Layout'
@@ -17,7 +18,7 @@ import { Button, Card, DangerButton, EmptyState, GhostButton, SectionTitle, Sele
 import { defaultSubjects, subjectOptions } from '../constants'
 import { localIsoFromDateTime, todayIso, weekRange } from '../lib/date'
 import { useStudyStore } from '../store/useStudyStore'
-import type { PomodoroSession, Subject } from '../types'
+import type { PomodoroSession, Subject, Task } from '../types'
 
 type TimerMode = PomodoroSession['mode']
 
@@ -44,7 +45,9 @@ const formatDateTime = (iso: string) => {
 
 const totalMinutes = (sessions: PomodoroSession[]) => sessions.reduce((sum, item) => sum + item.minutes, 0)
 
-export function Pomodoro() {
+export type FocusControl = { start: (task: Task) => boolean }
+
+export function Pomodoro({ active, ref }: { active: boolean; ref: Ref<FocusControl> }) {
   const compact = useCompactLayout()
   const pageRef = useRef<HTMLDivElement>(null)
   const sessions = useStudyStore((state) => state.pomodoroSessions)
@@ -69,7 +72,7 @@ export function Pomodoro() {
   const closeCompletion = useCallback(() => setShowCompletion(false), [])
 
   const today = todayIso()
-  const todayTasks = tasks.filter((task) => task.date === today)
+  const todayTasks = tasks.filter((task) => task.date === today || task.id === selectedTaskId)
   const subjects = subjectOptions([...settings.subjects, ...tasks.map((task) => task.subject)])
   const safeSubject = subjects.includes(subject) ? subject : subjects[0] ?? defaultSubjects[0]
 
@@ -168,6 +171,31 @@ export function Pomodoro() {
     resetTimer()
   }
 
+  useImperativeHandle(ref, () => ({
+    start(task) {
+      if (hasStarted && remainingSeconds > 0) {
+        if (mode === '专注' && selectedTaskId === task.id) {
+          setIsRunning(true)
+          return true
+        }
+        if (!window.confirm('已有一轮计时未结束。放弃本轮计时并开始新任务？')) return false
+      }
+      const minutes = Math.min(maxTimerMinutes, Math.max(1, Math.round(task.minutes) || 25))
+      resetTimer('专注', minutes)
+      setTitle(task.title)
+      setSubject(task.subject)
+      setSelectedTaskId(task.id)
+      setShowCompletion(false)
+      setHasStarted(true)
+      setIsRunning(true)
+      return true
+    },
+  }))
+
+  useEffect(() => {
+    if (!active && isFocusView) void exitFocusView()
+  }, [active, isFocusView, exitFocusView])
+
   useEffect(() => {
     if (!isFocusView) return
     const back = (event: Event) => { event.preventDefault(); void exitFocusView() }
@@ -192,6 +220,7 @@ export function Pomodoro() {
 
   const progress = Math.max(0, Math.min(100, (remainingSeconds / (customMinutes * 60)) * 100))
 
+  if (!active) return null
   return (
     <div ref={pageRef} className={isFocusView ? 'min-h-screen bg-slate-950' : 'space-y-5'}>
       {showCompletion && <FocusCompletion minutes={customMinutes} title={title.trim() || '专注学习'} onClose={closeCompletion} />}
@@ -201,7 +230,7 @@ export function Pomodoro() {
             <div className="min-w-0">
               <p className="truncate text-sm font-medium text-blue-300">{mode}</p>
               <h1 className="mt-1 truncate text-base font-semibold text-white sm:text-lg">{title.trim() || '专注学习'}</h1>
-              {mode === '专注' && <p className="mt-1 truncate text-xs text-slate-400">{safeSubject}{selectedTaskId ? ' · 已关联今日任务' : ' · 独立专注'}</p>}
+              {mode === '专注' && <p className="mt-1 truncate text-xs text-slate-400">{safeSubject}{selectedTaskId ? ' · 已关联任务' : ' · 独立专注'}</p>}
             </div>
             <button
               type="button"
@@ -271,6 +300,8 @@ export function Pomodoro() {
       ) : (
         <>
       <PageHeader title="番茄钟" description="用一个简单的本地计时器记录专注时长，适合刷题、背诵、整理资料和复盘。" />
+      {mode === '专注' && todayTasks.some(t => t.id === selectedTaskId) &&
+        <GhostButton className="max-w-full" onClick={() => openTask(selectedTaskId)}><ListTodo size={16} className="shrink-0" /><span className="truncate">任务详情 · {title}</span></GhostButton>}
 
       <div className="grid gap-4 xl:grid-cols-[minmax(0,1.2fr)_minmax(320px,0.8fr)]">
         <Card className="mobile-timer-card flex flex-col overflow-hidden p-0">
@@ -281,7 +312,7 @@ export function Pomodoro() {
             <div className="grid gap-3 md:grid-cols-2">
               <TextInput value={title} onChange={(event) => setTitle(event.target.value)} placeholder="本次专注内容" disabled={hasStarted} />
               <Select value={mode} onChange={(event) => changeMode(event.target.value as TimerMode)} disabled={hasStarted}>
-                {modeOptions.map((item) => <option key={item.mode} value={item.mode}>{item.label}</option>)}
+                {modeOptions.map((item) => <option key={item.mode} value={item.mode}>{item.mode === mode ? customMinutes + ' 分钟' + mode : item.label}</option>)}
               </Select>
               <Select value={selectedTaskId} onChange={(event) => selectTask(event.target.value)} disabled={mode !== '专注' || hasStarted}>
                 <option value="">不关联任务</option>

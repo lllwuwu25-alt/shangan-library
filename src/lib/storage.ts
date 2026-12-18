@@ -1,4 +1,5 @@
 import { initialData } from '../data/initialData'
+import { normalizeLinks, normalizeReading, normalizeReviews, validDate } from '../features/workspace/model'
 import { defaultSubjects, defaultTimeSlots } from '../constants'
 import { normalizeReviewData } from '../features/weekly-review/model'
 import { dayNameFromIso, isoForCurrentWeekDay, todayIso } from './date'
@@ -32,6 +33,8 @@ const normalizeTask = (task: Partial<Task>): Task => {
   return {
     id: task.id ?? `task-${Date.now()}`,
     title: task.title ?? '未命名任务',
+    notes: typeof task.notes === 'string' ? task.notes : undefined,
+    links: Array.isArray(task.links) ? normalizeLinks(task.links) : undefined,
     subject: (task.subject ?? '英语') as Subject,
     minutes: Number(task.minutes ?? 60),
     day,
@@ -66,6 +69,9 @@ export const normalizeAppData = (raw: Partial<AppData>): AppData => {
   const mistakes: Mistake[] = (raw.mistakes ?? []).map((item) => ({
     ...item,
     importance: item.importance ?? '黄',
+    taskId: typeof item.taskId === 'string' ? item.taskId : undefined,
+    nextReviewDate: validDate(item.nextReviewDate) ? item.nextReviewDate : undefined,
+    reviews: normalizeReviews(item.reviews),
     attachments: item.attachments ?? [],
   }))
 
@@ -81,6 +87,7 @@ export const normalizeAppData = (raw: Partial<AppData>): AppData => {
 
   return {
     tasks: [...normalizedTasks, ...convertedPlanTasks],
+    reading: normalizeReading(raw.reading),
     weeklyReview: normalizeReviewData(raw.weeklyReview),
     weeklyPlan: [],
     resources,

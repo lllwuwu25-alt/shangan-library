@@ -35,6 +35,7 @@ export function Settings() {
   useEffect(() => { void initializeKnowledge(store.resources) }, [initializeKnowledge, store.resources])
 
   const data: AppData = {
+    reading: store.reading,
     weeklyReview: store.weeklyReview,
     tasks: store.tasks,
     weeklyPlan: store.weeklyPlan,

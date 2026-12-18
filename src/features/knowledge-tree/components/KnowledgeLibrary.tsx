@@ -1,5 +1,5 @@
 import { DndContext, PointerSensor, useSensor, useSensors, type DragEndEvent } from '@dnd-kit/core'
-import { AlertCircle, Database, FolderInput, Search, Upload, X } from 'lucide-react'
+import { AlertCircle, Database, FileText, FolderInput, Search, Upload, X } from 'lucide-react'
 import { useEffect, useMemo, useRef, useState } from 'react'
 import { FilePicker } from '../../../components/FilePicker'
 import { FilePreviewModal } from '../../../components/FilePreviewModal'
@@ -8,7 +8,10 @@ import { filesToAttachments } from '../../../lib/files'
 import { useStudyStore } from '../../../store/useStudyStore'
 import type { FileAttachment } from '../../../types'
 import { isKnowledgeDemoMode, useKnowledgeStore } from '../store/knowledgeStore'
-import { KNOWLEDGE_ROOT_ID, type KnowledgeNode, type KnowledgeVirtualView, type ResourceFile } from '../types/knowledge'
+import { KNOWLEDGE_ROOT_ID, type KnowledgeNode, type KnowledgeVirtualView } from '../types/knowledge'
+import { NodeTasks } from '../../workspace/FileTasks'
+import { toAttachment } from '../services/fullText'
+import { FullTextSearch } from './FullTextSearch'
 import { buildTreeIndex, directoryNodeTypes, getChildren, getDescendants } from '../utils/tree'
 import { searchKnowledge } from '../utils/search'
 import { CreateNodeDialog, EditNodeDialog, MoveNodeDialog, RelationDialog, TagsDialog } from './KnowledgeDialogs'
@@ -18,6 +21,7 @@ import { NodeWorkspace } from './NodeWorkspace'
 import { DirectoryPicker } from './DirectoryPicker'
 
 type DialogState =
+  | { type: 'fullText'; query: string }
   | { type: 'create'; parentId: string }
   | { type: 'upload'; parentId: string }
   | { type: 'move'; nodeId: string }
@@ -34,6 +38,7 @@ export function KnowledgeLibrary() {
   const [isFileDragging, setIsFileDragging] = useState(false)
   const [directoryOpen, setDirectoryOpen] = useState(false)
   const searchRef = useRef<HTMLInputElement>(null)
+  const mobileSearchRef = useRef<HTMLInputElement>(null)
   const sensors = useSensors(useSensor(PointerSensor, { activationConstraint: { distance: 6 } }))
   const initializeKnowledge = store.initialize
   const { nodes, files, tags, nodeTags: nodeTagRelations, relations, selectedNodeId, expandedNodeIds, viewMode, virtualView, schemaVersion, updatedAt, searchQuery, setVirtualView, revealNode } = store
@@ -42,9 +47,11 @@ export function KnowledgeLibrary() {
 
   useEffect(() => {
     const onKeyDown = (event: KeyboardEvent) => {
+      if (document.querySelector('dialog[open]')) return
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'k') {
         event.preventDefault()
-        searchRef.current?.focus()
+        const input = searchRef.current?.offsetWidth ? searchRef.current : mobileSearchRef.current
+        input?.focus()
       }
       if ((event.metaKey || event.ctrlKey) && event.key.toLowerCase() === 'n') {
         const target = document.activeElement
@@ -139,7 +146,8 @@ export function KnowledgeLibrary() {
         <DndContext sensors={sensors} onDragEnd={(event) => void handleNodeDrop(event)}>
           <KnowledgeTreeSidebar index={index} selectedId={selectedNode.id} expandedIds={store.expandedNodeIds} virtualView={store.virtualView} query={store.searchQuery} onQuery={store.setSearchQuery} onSelect={select} onToggle={(id) => void store.toggleNode(id)} onVirtualView={(view) => void store.setVirtualView(view)} onCreate={(parentId) => setDialog({ type: 'create', parentId: selectedContainerId(activeNodes, parentId) })} onUpload={(parentId) => setDialog({ type: 'upload', parentId: selectedContainerId(activeNodes, parentId) })} onRename={(id, title) => void store.updateNode(id, { title })} onMove={(nodeId) => setDialog({ type: 'move', nodeId })} onFavorite={(node) => void store.updateNode(node.id, { favorite: !node.favorite })} onDelete={(id) => void deleteNode(id)} searchRef={searchRef} />
           <div className="flex min-w-0 flex-1 flex-col">
-            <MobileToolbar query={store.searchQuery} onQuery={store.setSearchQuery} searchRef={searchRef} virtualView={store.virtualView} onVirtualView={(view) => void store.setVirtualView(view)} onDirectory={() => setDirectoryOpen(true)} />
+            <LibraryToolbar query={store.searchQuery} onQuery={store.setSearchQuery} searchRef={mobileSearchRef} virtualView={store.virtualView} onVirtualView={(view) => void store.setVirtualView(view)} onDirectory={() => setDirectoryOpen(true)}
+              nodeId={selectedNode.id} onFullText={() => { setDialog({ type: 'fullText', query: searchQuery }); store.setSearchQuery('') }} />
             <NodeWorkspace index={index} nodes={activeNodes} files={store.files} selectedNode={selectedNode} virtualView={store.virtualView} viewMode={store.viewMode} nodeTags={nodeTags} relatedNodes={relatedNodes} onSelect={select} onCreate={(parentId) => setDialog({ type: 'create', parentId })} onUpload={(parentId, files) => files ? onFiles(parentId, files) : setDialog({ type: 'upload', parentId })} onViewMode={(mode) => void store.setViewMode(mode)} onFavorite={(node) => void store.updateNode(node.id, { favorite: !node.favorite })} onRename={(node) => setDialog({ type: 'edit', nodeId: node.id })} onMove={(nodeId) => setDialog({ type: 'move', nodeId })} onDelete={(id) => void deleteNode(id)} onPreview={(file) => setPreviewFile(toAttachment(file))} onUpdateNode={(node) => setDialog({ type: 'edit', nodeId: node.id })} onSetTags={(node) => setDialog({ type: 'tags', nodeId: node.id })} onAddRelation={(node) => setDialog({ type: 'relation', nodeId: node.id })} />
           </div>
         </DndContext>
@@ -157,6 +165,7 @@ export function KnowledgeLibrary() {
       {dialog?.type === 'edit' && index.nodeMap.get(dialog.nodeId) && <EditNodeDialog node={index.nodeMap.get(dialog.nodeId)!} onClose={() => setDialog(null)} onSave={(patch) => store.updateNode(dialog.nodeId, patch)} />}
       {dialog?.type === 'tags' && index.nodeMap.get(dialog.nodeId) && <TagsDialog node={index.nodeMap.get(dialog.nodeId)!} initialTags={nodeTags.get(dialog.nodeId) ?? []} allTags={store.tags.map((tag) => tag.name)} onClose={() => setDialog(null)} onSave={(tags) => store.setNodeTags(dialog.nodeId, tags)} />}
       {dialog?.type === 'relation' && index.nodeMap.get(dialog.nodeId) && <RelationDialog node={index.nodeMap.get(dialog.nodeId)!} nodes={activeNodes} onClose={() => setDialog(null)} onSave={(targetId, type) => store.addRelation(dialog.nodeId, targetId, type)} />}
+      {dialog?.type === 'fullText' && <FullTextSearch index={index} files={files} initialQuery={dialog.query} onClose={() => setDialog(null)} />}
       {previewFile && <FilePreviewModal file={previewFile} onClose={() => setPreviewFile(null)} />}
       {directoryOpen && <DirectoryPicker index={index} selectedId={selectedNode.id} onClose={() => setDirectoryOpen(false)} onSelect={(id) => { store.setSearchQuery(''); select(id); setDirectoryOpen(false) }} />}
     </div>
@@ -169,14 +178,22 @@ function selectedContainerId(nodes: KnowledgeNode[], selectedId: string | null) 
   return directoryNodeTypes.has(node.type) ? node.id : node.parentId ?? KNOWLEDGE_ROOT_ID
 }
 
-function toAttachment(file: ResourceFile): FileAttachment {
-  return { id: file.id, name: file.name, type: file.mimeType, size: file.size, sourcePath: file.localPath, storageKey: file.storageKey }
-}
-
-function MobileToolbar({ query, onQuery, searchRef, virtualView, onVirtualView, onDirectory }: { query: string; onQuery: (query: string) => void; searchRef: React.RefObject<HTMLInputElement | null>; virtualView: KnowledgeVirtualView; onVirtualView: (view: KnowledgeVirtualView) => void; onDirectory: () => void }) {
-  return <div className="shrink-0 border-b border-slate-200 bg-white p-3 xl:hidden">
-    <div className="relative"><Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input ref={searchRef} value={query} onChange={(event) => onQuery(event.target.value)} placeholder="搜索知识库" className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 pl-10 pr-3 text-sm text-slate-900 outline-none focus:border-blue-300 focus:bg-white" /></div>
+function LibraryToolbar({ query, onQuery, searchRef, virtualView, onVirtualView, onDirectory, nodeId, onFullText }: {
+  query: string; onQuery: (query: string) => void; searchRef: React.RefObject<HTMLInputElement | null>
+  virtualView: KnowledgeVirtualView; onVirtualView: (view: KnowledgeVirtualView) => void
+  onDirectory: () => void; nodeId: string; onFullText: () => void
+}) {
+  return <div className="shrink-0 border-b border-slate-200 bg-white p-3 xl:py-2">
+    <div className="flex items-center gap-2">
+      <div className="relative min-w-0 flex-1 xl:hidden"><Search size={17} className="pointer-events-none absolute left-3 top-1/2 -translate-y-1/2 text-slate-400" /><input ref={searchRef} value={query} onChange={(event) => onQuery(event.target.value)} placeholder="搜索知识库" className="h-11 w-full rounded-lg border border-slate-200 bg-slate-50 pl-10 pr-3 text-sm text-slate-900 outline-none focus:border-blue-300 focus:bg-white" /></div>
+      <button type="button" onClick={onFullText} aria-label="全文搜索" title="全文搜索" className="inline-flex h-11 shrink-0 items-center gap-1.5 rounded-lg bg-blue-50 px-3 text-sm font-medium text-blue-700 hover:bg-blue-100 xl:h-9">
+        <FileText size={17} /><span>全文<span className="hidden sm:inline">搜索</span></span>
+      </button>
+      {virtualView === 'tree' && <NodeTasks key={nodeId} nodeId={nodeId} />}
+    </div>
+    <div className="xl:hidden">
     <div className="mt-2 flex gap-2"><button type="button" onClick={onDirectory} className="flex min-h-11 shrink-0 items-center gap-2 rounded-lg border border-slate-200 px-3 text-sm text-slate-700"><NodeIcon type="folder" size={17} />目录</button><select aria-label="资料筛选" value={virtualView} onChange={(event) => onVirtualView(event.target.value as KnowledgeVirtualView)} className="h-11 min-w-0 flex-1 rounded-lg border border-slate-200 bg-white px-3 text-sm text-slate-600 outline-none"><option value="tree">当前目录</option><option value="recent">最近访问</option><option value="favorite">我的收藏</option><option value="unlearned">未学习</option><option value="learning">学习中</option><option value="review">待复习</option><option value="completed">已完成</option><option value="mastered">已掌握</option></select></div>
+    </div>
   </div>
 }
 

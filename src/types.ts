@@ -18,7 +18,11 @@ export type FileAttachment = {
   sourcePath?: string
 }
 
+export type TaskLink = { nodeId: string; page?: number }
+export type ReadingProgress = { page: number; offset: number; bookmarks: number[] }
 export type Task = {
+  links?: TaskLink[]
+  notes?: string
   id: string
   title: string
   subject: Subject
@@ -47,7 +51,17 @@ export type ResourceItem = {
   lastOpenedAt?: string
 }
 
+export type MistakeReview = {
+  at: string
+  rating: '不会' | '模糊' | '熟练'
+  attempt: string
+  nextReviewDate: string
+}
+
 export type Mistake = {
+  taskId?: string
+  nextReviewDate?: string
+  reviews?: MistakeReview[]
   id: string
   subject: Subject
   question: string
@@ -80,6 +94,7 @@ export type PomodoroSession = {
 }
 
 export type AppData = {
+  reading?: Record<string, ReadingProgress>
   weeklyReview?: WeeklyReviewData
   tasks: Task[]
   weeklyPlan: WeeklyPlanItem[]

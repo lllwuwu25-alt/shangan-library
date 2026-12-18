@@ -1,14 +1,19 @@
-import { useEffect, useRef, useState } from 'react'
+import { memo, useEffect, useRef, useState } from 'react'
 import { getDocument, GlobalWorkerOptions, version, type PDFDocumentProxy, type RenderTask } from 'pdfjs-dist'
 import workerUrl from 'pdfjs-dist/build/pdf.worker.min.mjs?url'
+import { PdfToolbar } from '../features/reading/PdfToolbar'
+import { useReading } from '../features/reading/useReading'
 
 GlobalWorkerOptions.workerSrc = workerUrl
 
-export default function PdfPreview({ url }: { url: string }) {
+type PdfProps = { url: string; fileId: string; initialPage?: number; page: number; onPageChange: (page: number) => void }
+
+export default function PdfPreview({ url, fileId, initialPage, page, onPageChange }: PdfProps) {
   const [pdf, setPdf] = useState<PDFDocumentProxy | null>(null)
   const [error, setError] = useState('')
   const [width, setWidth] = useState(300)
   const hostRef = useRef<HTMLDivElement>(null)
+  const { contentRef, jumpTo, saveError } = useReading(fileId, pdf?.numPages, initialPage, onPageChange)
 
   useEffect(() => {
     let cancelled = false
@@ -21,18 +26,24 @@ export default function PdfPreview({ url }: { url: string }) {
   useEffect(() => {
     const host = hostRef.current
     if (!host) return
-    const observer = new ResizeObserver(() => setWidth(Math.max(100, host.clientWidth - 24)))
+    const observer = new ResizeObserver(() => setWidth(Math.min(896, Math.max(100, host.clientWidth - 24))))
     observer.observe(host)
     return () => observer.disconnect()
   }, [])
 
-  return <div ref={hostRef} className="min-h-full p-3" aria-label="PDF 阅读区域">
+  return <div ref={hostRef} className="min-h-full [overflow-anchor:none]" aria-label="PDF 阅读区域">
     {error ? <p role="alert" className="p-5 text-sm leading-6 text-red-600">{error}</p> : !pdf ? <p role="status" className="p-5 text-center text-sm text-slate-500">正在加载 PDF...</p> : <>
-      <p className="mb-3 text-center text-xs text-slate-500">共 {pdf.numPages} 页</p>
-      <div className="grid gap-3">{Array.from({ length: pdf.numPages }, (_, index) => <PdfPage key={index} pdf={pdf} pageNumber={index + 1} width={width} />)}</div>
+      <PdfToolbar fileId={fileId} page={page} count={pdf.numPages} jumpTo={jumpTo} saveError={saveError} />
+      <div ref={contentRef} className="relative grid grid-cols-1 gap-3 px-3">
+        <PdfPages pdf={pdf} width={width} />
+      </div>
     </>}
   </div>
 }
+
+const PdfPages = memo(function PdfPages({ pdf, width }: { pdf: PDFDocumentProxy; width: number }) {
+  return Array.from({ length: pdf.numPages }, (_, index) => <PdfPage key={index} pdf={pdf} pageNumber={index + 1} width={width} />)
+})
 
 function PdfPage({ pdf, pageNumber, width }: { pdf: PDFDocumentProxy; pageNumber: number; width: number }) {
   const hostRef = useRef<HTMLDivElement>(null)

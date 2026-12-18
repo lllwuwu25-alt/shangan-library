@@ -1,6 +1,10 @@
 import { X } from 'lucide-react'
 import { useEffect, useId, useRef, type ReactNode } from 'react'
 
+// A task can open on top of a preview. On navigation both may unmount in either order.
+const dialogs = new Set<HTMLDialogElement>()
+let previousOverflow = ''
+
 export function Modal({ title, caption, children, onClose, actions, fullScreen = false, className = '' }: {
   title: string
   caption?: string
@@ -17,11 +21,12 @@ export function Modal({ title, caption, children, onClose, actions, fullScreen =
 
   useEffect(() => {
     const dialog = ref.current!
-    const previousOverflow = document.body.style.overflow
+    if (!dialogs.size) previousOverflow = document.body.style.overflow
+    dialogs.add(dialog)
     dialog.showModal()
     document.body.style.overflow = 'hidden'
     const back = (event: Event) => {
-      if (document.querySelector('dialog[open]:last-of-type') !== dialog) return
+      if ([...dialogs].at(-1) !== dialog) return
       event.preventDefault()
       event.stopImmediatePropagation()
       closeRef.current()
@@ -30,7 +35,8 @@ export function Modal({ title, caption, children, onClose, actions, fullScreen =
     return () => {
       window.removeEventListener('app-back', back, true)
       dialog.close()
-      document.body.style.overflow = previousOverflow
+      dialogs.delete(dialog)
+      if (!dialogs.size) document.body.style.overflow = previousOverflow
     }
   }, [])
 

@@ -5,7 +5,8 @@ import { Dashboard } from './pages/Dashboard'
 import { Contact } from './pages/Contact'
 import { Mistakes } from './pages/Mistakes'
 import { Plan } from './pages/Plan'
-import { Pomodoro } from './pages/Pomodoro'
+import { Pomodoro, type FocusControl } from './pages/Pomodoro'
+import { TaskWorkspace } from './features/workspace/TaskWorkspace'
 import { Resources } from './pages/Resources'
 import { Settings } from './pages/Settings'
 import { useStudyStore } from './store/useStudyStore'
@@ -35,6 +36,14 @@ function App() {
   const [path, setPath] = useState(() => toAppPath(window.location.pathname))
   const transitionRef = useRef<ReturnType<typeof startPageTransition> | null>(null)
   const isNavigating = useRef(false)
+  const focus = useRef<FocusControl>(null)
+  const [timerKey, setTimerKey] = useState(0)
+
+  useEffect(() => {
+    const reset = () => setTimerKey(key => key + 1)
+    window.addEventListener('shangan-study-replaced', reset)
+    return () => window.removeEventListener('shangan-study-replaced', reset)
+  }, [])
 
   useEffect(() => {
     const onPop = () => {
@@ -94,14 +103,19 @@ function App() {
           {activePath !== '/ai' && <div key={activePath} className="route-content">
             {activePath === '/dashboard' && <Dashboard go={navigate} />}
             {activePath === '/plan' && <Plan />}
-            {activePath === '/pomodoro' && <Pomodoro />}
             {activePath === '/resources' && <Resources />}
             {activePath === '/mistakes' && <Mistakes />}
             {activePath === '/settings' && <Settings />}
             {activePath === '/contact' && <Contact />}
           </div>}
+          <Pomodoro key={timerKey} ref={focus} active={activePath === '/pomodoro'} />
           <StudyAssistant active={activePath === '/ai'} go={navigate} />
         </Layout>
+        <TaskWorkspace go={navigate} start={task => {
+          if (isNavigating.current || !focus.current?.start(task)) return false
+          navigate('/pomodoro')
+          return true
+        }} />
         <WeeklyReviewController />
       </LicenseGate>
     </>

@@ -25,7 +25,7 @@ try {
       localStorage.setItem('shangan-library-data-v1', JSON.stringify({
         tasks: [{ id: 'existing', title: 'UNSENT_EXISTING_TASK', date, day: '周一', slot: '上午', subject: '数学', status: 'done', minutes: 30 }],
         mistakes: [{ id: 'mistake', question: 'UNSENT_MISTAKE', attachments: [] }],
-        resources: [], weeklyPlan: [], settings: { subjects: ['数学', '英语'], timeSlots: ['上午', '晚上'], theme: 'light' },
+        resources: [], weeklyPlan: [], settings: { subjects: ['数学', '英语'], timeSlots: ['上午', '晚上'], theme: innerWidth < 1024 ? 'dark' : 'light' },
       }))
     }, today)
     await page.route('https://assistant.example.test/**', async route => {
@@ -38,6 +38,12 @@ try {
         await new Promise(resolve => { returnLateResponse = resolve })
         await route.fulfill({ json: { choices: [{ message: { content: '{"reply":"不应显示的迟到回复","tasks":[]}' } }] } }).catch(() => {})
         return
+      }
+      if (requests.length === 5) {
+        const input = JSON.parse(requests.at(-1).messages[0].content.split('\n').at(-1))
+        assert.equal(input.existingTasks.length, 2)
+        const changes = input.existingTasks.map(({ id, minutes }) => ({ id, date: future, slot: '晚上', minutes: minutes + 10 }))
+        return route.fulfill({ json: { choices: [{ message: { content: JSON.stringify({ reply: '两项调整待确认。', changes }) } }] } })
       }
       assert.ok(payload.includes('极限专项') && payload.includes('把今天改成 35 分钟'))
       return route.fulfill({ json: { choices: [{ message: { content: JSON.stringify({ reply: '已按要求调整草稿。', tasks: [task('极限专项', today, 35), task('真题复盘', future), task('极限专项', today, 35)] }) } }] } })
@@ -69,6 +75,10 @@ try {
     assert.equal(await page.getByText('不应显示的迟到回复', { exact: true }).count(), 0)
     assert.equal(await page.getByLabel('第 1 项预计分钟').inputValue(), '35')
     await page.getByLabel('第 2 项任务名称').fill('下周真题订正')
+    await page.reload()
+    await page.getByText('已按要求调整草稿。', { exact: true }).waitFor()
+    assert.equal(await page.getByLabel('第 2 项任务名称').inputValue(), '下周真题订正')
+    assert.equal(requests.length, 4)
     assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
     await page.evaluate(() => window.scrollTo(0, 0))
     await page.screenshot({ path: `${output}/assistant-${width}.png` })
@@ -96,6 +106,38 @@ try {
     await page.locator('option').filter({ hasText: '极限专项' }).waitFor({ state: 'attached' })
     assert.equal(await page.locator('option').filter({ hasText: '下周真题订正' }).count(), 0)
     assert.equal((await storedTasks()).length, 3)
+    await page.goto(`${base}/ai`)
+    const sharing = page.getByLabel('本次共享待办')
+    assert.equal(await sharing.isChecked(), false)
+    await sharing.check()
+    await page.getByLabel('计划需求').fill('两项待办都挪到下周三晚上，增加 10 分钟')
+    await button('发送').click()
+    await page.getByText('两项调整待确认。', { exact: true }).waitFor()
+    assert.equal(await sharing.isChecked(), false)
+    await page.reload()
+    await button('确认调整').first().waitFor()
+    assert.equal(requests.length, 5)
+    assert.equal(await button('确认调整').count(), 2)
+    assert.deepEqual(await storedTasks(), tasks)
+    assert.ok(await page.evaluate(() => document.documentElement.scrollWidth <= innerWidth + 1))
+    await button('确认调整').first().scrollIntoViewIfNeeded()
+    await page.screenshot({ path: `${output}/schedule-${width}.png` })
+    await button('确认调整').first().click()
+    const adjusted = await storedTasks()
+    assert.equal(adjusted.length, tasks.length)
+    assert.equal(adjusted.filter(t => t.slot === '晚上').length, 1)
+    const changed = adjusted.find(t => t.slot === '晚上')
+    assert.equal(changed.day, '周三')
+    assert.equal(changed.minutes, tasks.find(t => t.id === changed.id).minutes + 10)
+    await button('跳过').click()
+    await page.reload()
+    await button('撤销调整').click()
+    assert.deepEqual(await storedTasks(), tasks)
+    await page.evaluate(() => window.dispatchEvent(new Event('shangan-study-replaced')))
+    await page.getByText('这周想学些什么？').waitFor()
+    await page.reload()
+    await page.getByText('这周想学些什么？').waitFor()
+    assert.equal(requests.length, 5)
     assert.deepEqual(errors, [])
     await context.close()
     console.log(`PASS planning, confirmation, and cross-module sync at ${width}px`)

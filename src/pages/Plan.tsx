@@ -1,4 +1,5 @@
-import { CalendarClock, CheckCircle2, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { CalendarClock, CheckCircle2, ChevronRight, Pencil, Plus, RotateCcw, Trash2 } from 'lucide-react'
+import { openTask } from '../features/workspace/events'
 import { useState } from 'react'
 import { dayNames, defaultSubjects, defaultTimeSlots, subjectOptions } from '../constants'
 import { addDaysIso, currentDayName, dayNameFromIso, daysUntil, isoForWeekDay, todayIso, weekRange } from '../lib/date'
@@ -19,7 +20,12 @@ type PlanActions = {
 }
 
 export function Plan() {
-  const { tasks, settings, addTask, updateTask, deleteTask, deleteTasksByDateRange, toggleTask, updateSettings } = useStudyStore()
+  const { tasks, settings, addTask, updateTask, deleteTask: removeTask, deleteTasksByDateRange, toggleTask, updateSettings } = useStudyStore()
+  const deleteTask = (id: string) => {
+    const task = tasks.find(item => item.id === id)
+    if (task?.notes?.trim() && !confirm('删除此任务也会删除它的学习笔记。确定删除？')) return
+    removeTask(id)
+  }
   const todayDay = currentDayName()
   const timeSlots = settings.timeSlots.length ? settings.timeSlots : defaultTimeSlots
   const subjects = subjectOptions(settings.subjects)
@@ -46,7 +52,9 @@ export function Plan() {
 
   const clearCurrentWeekTasks = () => {
     if (currentWeekTasks.length === 0) return
-    if (!confirm(`确认清除本周 ${currentWeek.start} 至 ${currentWeek.end} 的 ${currentWeekTasks.length} 个计划任务？下周计划不会受影响。`)) return
+    const notes = currentWeekTasks.filter(task => task.notes?.trim()).length
+    const warning = notes ? `其中 ${notes} 条学习笔记也会删除。` : ''
+    if (!confirm(`确认清除本周 ${currentWeek.start} 至 ${currentWeek.end} 的 ${currentWeekTasks.length} 个计划任务？${warning}下周计划不会受影响。`)) return
     deleteTasksByDateRange(currentWeek.start, currentWeek.end)
   }
 
@@ -641,6 +649,14 @@ function InlineTaskComposer({ date, slot, subjects, addTask, onDone }: { date: s
   )
 }
 
+function TaskTitle({ task }: { task: Task }) {
+  return <button type="button" title="任务详情" onClick={() => openTask(task.id)}
+    className="flex min-h-9 min-w-0 max-w-full items-center gap-1 text-left text-sm font-medium text-blue-700 hover:underline">
+    <span className={`min-w-0 break-words ${task.status === 'done' ? 'text-slate-500 line-through' : ''}`}>{task.title || '未命名任务'}</span>
+    <ChevronRight className="shrink-0" size={15} />
+  </button>
+}
+
 function CompactTaskRow({ task, subjects, actions }: { task: Task; subjects: Subject[]; actions: PlanActions }) {
   const [editing, setEditing] = useState(false)
   const taskSubjects = subjectOptions([...subjects, task.subject])
@@ -666,7 +682,7 @@ function CompactTaskRow({ task, subjects, actions }: { task: Task; subjects: Sub
     <div className="rounded-xl bg-slate-50 p-2.5 ring-1 ring-slate-200/70">
       <div className="flex items-start justify-between gap-2">
         <div className="min-w-0">
-          <p className={`break-words text-sm font-medium ${task.status === 'done' ? 'text-slate-400 line-through' : 'text-slate-950'}`}>{task.title}</p>
+          <TaskTitle task={task} />
           <p className="mt-1 text-xs leading-5 text-slate-500">{task.subject} · {task.minutes} 分钟</p>
         </div>
         <span className={`inline-flex shrink-0 items-center gap-1 rounded-full px-2 py-1 text-[10px] font-medium ring-1 ${task.status === 'done' ? 'bg-emerald-50 text-emerald-700 ring-emerald-100' : 'bg-blue-50 text-blue-700 ring-blue-100'}`}>
@@ -822,7 +838,7 @@ function TaskList({ title, tasks, deleteTask, toggleTask }: { title: string; tas
         {tasks.length === 0 ? <EmptyState text="暂无任务。" /> : tasks.map((task) => (
           <Panel key={task.id}>
             <div className="mb-2 flex flex-wrap items-start justify-between gap-2">
-              <p className={`min-w-0 break-words text-sm font-medium ${task.status === 'done' ? 'text-slate-400 line-through' : 'text-slate-900'}`}>{task.title}</p>
+              <TaskTitle task={task} />
               <span className="max-w-full rounded-full bg-white px-2 py-1 text-xs text-slate-500 ring-1 ring-slate-200"><span className="block truncate">{task.slot}</span></span>
             </div>
             <div className="grid gap-2 sm:grid-cols-[minmax(0,1fr)_auto_auto] sm:items-center">

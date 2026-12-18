@@ -36,7 +36,7 @@ export function AISettings() {
         <label className="grid min-w-0 gap-1.5 text-sm">API 密钥<TextInput type="password" value={draft.apiKey} onChange={e => setDraft({ ...draft, apiKey: e.target.value })} placeholder="填写你的服务密钥，本机模型可留空" autoComplete="off" /></label>
         <label className="grid min-w-0 gap-1.5 text-sm">模型名称<TextInput value={draft.model} onChange={e => setDraft({ ...draft, model: e.target.value })} placeholder="填写支持图片输入的模型名称" /></label>
         <label className="flex items-start gap-2 text-sm sm:col-span-2"><input className="mt-1" type="checkbox" checked={draft.rememberKey} onChange={e => setDraft({ ...draft, rememberKey: e.target.checked })} />在此设备记住密钥（本地明文保存，共用设备请勿勾选）</label>
-        <p className="text-sm leading-6 text-slate-600 sm:col-span-2">识别时，仅将选中的截图发送到此 API 地址，由服务商处理，可能产生费用。支持兼容 OpenAI Chat Completions 的接口；截图识别需要视觉模型。连接测试只发送一条测试文本，不上传资料。</p>
+        <p className="text-sm leading-6 text-slate-600 sm:col-span-2">支持兼容 OpenAI Chat Completions 的接口，截图识别需要视觉模型。使用 AI 时，相应的对话、计划、学习摘要、错题或资料片段会发送给服务商，可能产生费用。连接测试只发送一条测试文本。</p>
       </fieldset>}
       <div className="flex flex-wrap gap-2">
         <Button disabled={busy} onClick={save}>保存 AI 设置</Button>

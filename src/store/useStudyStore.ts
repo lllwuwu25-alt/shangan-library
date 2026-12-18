@@ -1,4 +1,6 @@
 import { create } from 'zustand'
+import { applySchedule, type ScheduleChange } from '../features/workspace/model'
+import type { ReadingProgress } from '../types'
 import { clearData, loadData, normalizeAppData, saveData } from '../lib/storage'
 import { initialData } from '../data/initialData'
 import { isoForCurrentWeekDay } from '../lib/date'
@@ -11,6 +13,8 @@ const uid = (prefix: string) => {
 }
 
 type StudyStore = AppData & {
+  replaceTaskSchedule: (changes: ScheduleChange[]) => void
+  setReading: (fileId: string, patch: Partial<ReadingProgress>) => void
   updateWeeklyReview: (patch: Partial<Pick<WeeklyReviewData, 'enabled' | 'weekday'>>) => void
   decideWeeklyReview: (weekStart: string, action: ReviewDecision['action']) => void
   saveWeeklyReport: (report: WeeklyReport) => void
@@ -46,6 +50,17 @@ const persist = (state: AppData) => saveData(state)
 
 export const useStudyStore = create<StudyStore>((set, get) => ({
   ...loadData(),
+  replaceTaskSchedule: (changes) => set(state => {
+    const next = { ...state, tasks: applySchedule(state.tasks, changes) }
+    persist(next)
+    return next
+  }),
+  setReading: (fileId, patch) => set(state => {
+    const previous = state.reading?.[fileId] ?? { page: 1, offset: 0, bookmarks: [] }
+    const next = { ...state, reading: { ...state.reading, [fileId]: { ...previous, ...patch } } }
+    persist(next)
+    return next
+  }),
   updateWeeklyReview: (patch) => set(state => {
     const next = { ...state, weeklyReview: { ...normalizeReviewData(state.weeklyReview), ...patch } }; persist(next); return next
   }),
@@ -140,7 +155,11 @@ export const useStudyStore = create<StudyStore>((set, get) => ({
     return next
   }),
   updateMistake: (id, patch) => set((state) => {
-    const next = { ...state, mistakes: state.mistakes.map((item) => (item.id === id ? { ...item, ...patch } : item)) }
+    const next = { ...state, mistakes: state.mistakes.map(item => {
+      if (item.id !== id) return item
+      const manual = patch.status && item.status !== patch.status && !('nextReviewDate' in patch)
+      return { ...item, ...patch, ...(manual ? { nextReviewDate: undefined } : {}) }
+    }) }
     persist(next)
     return next
   }),

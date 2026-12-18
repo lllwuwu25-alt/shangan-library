@@ -11,15 +11,22 @@ import { recognizeMistake, type RecognitionDraft } from '../ai/client'
 
 export type MistakeDraft = Omit<Mistake, 'id' | 'createdAt'>
 
-export function MistakeComposer({ initial, subjects, onClose, onSave, onPreview }: {
+export function MistakeComposer({ initial, initialSubject, subjects, onClose, onSave, onPreview }: {
   initial?: Mistake
+  initialSubject?: string
   subjects: string[]
   onClose: () => void
   onSave: (draft: MistakeDraft) => void
   onPreview: (file: FileAttachment) => void
 }) {
   const { config } = useAIStore()
-  const [draft, setDraft] = useState<MistakeDraft>(() => initial ? { subject: initial.subject, question: initial.question, answer: initial.answer, note: initial.note, importance: initial.importance, status: initial.status, attachments: [...initial.attachments] } : { subject: subjects.includes('数学') ? '数学' : subjects[0] ?? '数学', question: '', answer: '', note: '', importance: '黄', status: '待复习', attachments: [] })
+  const [draft, setDraft] = useState<MistakeDraft>(() => initial ? {
+    subject: initial.subject, question: initial.question, answer: initial.answer, note: initial.note,
+    importance: initial.importance, status: initial.status, attachments: [...initial.attachments],
+  } : {
+    subject: initialSubject?.trim() || (subjects.includes('数学') ? '数学' : subjects[0] ?? '数学'),
+    question: '', answer: '', note: '', importance: '黄', status: '待复习', attachments: [],
+  })
   const [imageId, setImageId] = useState('')
   const [consent, setConsent] = useState(false)
   const [loading, setLoading] = useState(false)

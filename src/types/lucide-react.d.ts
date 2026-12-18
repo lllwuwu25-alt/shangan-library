@@ -45,6 +45,14 @@ declare module 'lucide-react' {
   export const Library: LucideIcon
   export const Link: LucideIcon
   export const Link2: LucideIcon
+  export const Unlink: LucideIcon
+  export const Bookmark: LucideIcon
+  export const BookmarkCheck: LucideIcon
+  export const ChevronLeft: LucideIcon
+  export const List: LucideIcon
+  export const Undo2: LucideIcon
+  export const PanelsTopLeft: LucideIcon
+  export const ArrowUpRight: LucideIcon
   export const LayoutList: LucideIcon
   export const ListTodo: LucideIcon
   export const Mail: LucideIcon

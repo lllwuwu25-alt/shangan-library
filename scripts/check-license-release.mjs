@@ -5,7 +5,7 @@ import { fileURLToPath } from 'node:url'
 
 const SCRIPT_PATH = fileURLToPath(import.meta.url)
 const ROOT = resolve(dirname(SCRIPT_PATH), '..')
-export const EXPECTED_VERSION = '0.8.0'
+export const EXPECTED_VERSION = '0.9.0'
 const FORBIDDEN_CLIENT_PATTERNS = [
   /\bSigningKey\b/,
   /\bed25519_dalek::Signer\b/,
